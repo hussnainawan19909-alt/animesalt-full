@@ -5,7 +5,7 @@
  * Educational use only.
  */
 
-const axios = require('axios');
+const cloudscraper = require('cloudscraper');
 
 const ALLOWED_HOSTS = [
   'play.zephyrix.org',
@@ -22,7 +22,7 @@ const ALLOWED_HOSTS = [
 const AD_HOST_PATTERN = /(devestseiren|adsterra|propellerads|onclck|adservice|popads)/i;
 
 // Player API + HLS/CDN hosts. Video segments live on rotating zn-grid*.top hosts.
-const ALLOWED_HOST_PATTERN = /^(play\.zephyrix\.org|synthnova\.net|watchanimeworld\.(top|one|net|cc)|animesalt\.(link|cx)|(?:s\d+\.)?zn-grid\d+\.top|(?:[a-z0-9-]+\.)?ravok\.buzz)$/i;
+const ALLOWED_HOST_PATTERN = /^(play\.zephyrix\.org|synthnova\.net|watchanimeworld\.(top|one|net|cc)|animesalt\.(link|cx)|(?:s\d+\.)?zn-grid\d+\.top|(?:[a-z0-9-]+\.)?ravok\.buzz|as-cdn\d+\.top)$/i;
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -167,7 +167,9 @@ if (window.MutationObserver) {
 })();</script>`;
 }
 
-function rewritePlaylist(text, finalUrl) {
+function rewritePlaylist(text, finalUrl, req) {
+  const apiBase = apiBaseFromRequest(req);
+  const toProxy = (absoluteUrl) => `${apiBase}/proxy/embed?url=${encodeURIComponent(absoluteUrl)}`;
   return text.split('\n').map((line) => {
     const trimmed = line.trim();
     if (!trimmed) return line;
@@ -176,7 +178,7 @@ function rewritePlaylist(text, finalUrl) {
       // Audio renditions keep relative URIs inside EXT-X-MEDIA attributes.
       return line.replace(/URI="([^"]+)"/g, (match, uri) => {
         try {
-          return `URI="${new URL(uri, finalUrl).href}"`;
+          return `URI="${toProxy(new URL(uri, finalUrl).href)}"`;
         } catch {
           return match;
         }
@@ -184,7 +186,7 @@ function rewritePlaylist(text, finalUrl) {
     }
 
     try {
-      return new URL(trimmed, finalUrl).href;
+      return toProxy(new URL(trimmed, finalUrl).href);
     } catch {
       return line;
     }
@@ -234,55 +236,68 @@ class ProxyController {
       const referer = refererFor(rawUrl);
       const isPost = req.method === 'POST';
       const data = isPost ? { ...(req.body || {}), r: referer } : undefined;
-      const config = {
-        responseType: 'stream',
-        maxRedirects: 5,
-        timeout: 30000,
-        headers: {
-          'User-Agent': UA,
-          // Explicit text/html makes the HLS CDN reply "security error".
-          Accept: '*/*',
-          'Accept-Language': 'en-US,en;q=0.9',
-          Referer: referer,
-          // Some CDN hosts reject requests carrying an Origin header.
-        },
-        validateStatus: status => status >= 200 && status < 400,
+      const headers = {
+        'User-Agent': UA,
+        // Explicit text/html makes the HLS CDN reply "security error".
+        Accept: '*/*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        Referer: referer,
+        // Some CDN hosts reject requests carrying an Origin header.
       };
 
       if (isPost) {
-        config.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        headers['Content-Type'] = 'application/x-www-form-urlencoded';
         // The upstream player only returns JSON when it sees jQuery's AJAX marker.
-        config.headers['X-Requested-With'] = 'XMLHttpRequest';
+        headers['X-Requested-With'] = 'XMLHttpRequest';
       }
 
-      const upstream = isPost
-        ? await axios.post(rawUrl, data, config)
-        : await axios.get(rawUrl, config);
+      const upstreamResult = await new Promise((resolve, reject) => {
+        const options = {
+          uri: rawUrl,
+          method: isPost ? 'POST' : 'GET',
+          headers,
+          encoding: null,
+          timeout: 30000,
+          simple: false,
+          followRedirect: true,
+        };
+        if (isPost) {
+          const params = new URLSearchParams(data || {});
+          options.body = params.toString();
+        }
+        cloudscraper(options, (error, response, body) => {
+          if (error) return reject(error);
+          resolve({ response, body: Buffer.isBuffer(body) ? body : Buffer.from(body || '') });
+        });
+      });
 
-      const finalUrl = upstream.request?.res?.responseUrl || rawUrl;
+      const upstream = upstreamResult.response;
+      const bodyBuffer = upstreamResult.body;
+      const finalUrl = (upstream.request && upstream.request.uri && upstream.request.uri.href) || upstream.headers.location || rawUrl;
+
       if (!isAllowedUrl(finalUrl)) {
-        upstream.data.destroy();
         return res.status(400).json({
           success: false,
           error: 'Redirected to a disallowed URL',
         });
       }
 
+      // Normalize for downstream code that expects upstream.status and upstream.headers
+      upstream.status = upstream.statusCode;
+      upstream.data = bodyBuffer;
+
       stripFrameHeaders(res);
       res.status(upstream.status || 200);
       res.setHeader('Content-Type', String(upstream.headers['content-type'] || 'text/html; charset=utf-8'));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Referrer-Policy', 'no-referrer');
+res.setHeader('Access-Control-Allow-Origin', '*');
 
       const contentType = String(upstream.headers['content-type'] || '').toLowerCase();
 
       // Keep the raw bytes: video segments are often served as application/javascript.
       // Decoding them as UTF-8 would corrupt the media and break HLS fragments.
-      const chunks = [];
-      for await (const chunk of upstream.data) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      }
-      const body = Buffer.concat(chunks);
+      const body = Buffer.isBuffer(upstream.data) ? upstream.data : Buffer.from(upstream.data || '');
       const prefix = body.subarray(0, 4096).toString('utf8');
 
       // The upstream getVideo endpoint returns JSON but labels it text/html.
@@ -296,7 +311,7 @@ class ProxyController {
       // Make every URI absolute so hls.js can request it through the proxy.
       if (/^\s*#EXTM3U/.test(prefix)) {
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-        res.end(rewritePlaylist(body.toString('utf8'), finalUrl));
+        res.end(rewritePlaylist(body.toString('utf8'), finalUrl, req));
         return;
       }
 

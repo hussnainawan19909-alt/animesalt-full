@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: animesalt-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: TMDB_API_KEY
+        sync: false

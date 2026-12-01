@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://animesalt.cx/</loc><priority>1.0</priority></url>
+  <url><loc>https://animesalt.cx/anime/</loc><priority>0.8</priority></url>
+  <url><loc>https://animesalt.cx/browse/series/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/language/hindi/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/language/tamil/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/language/telugu/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/language/english/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/genre/action/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/genre/isekai/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/genre/romance/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/franchise/naruto/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/franchise/dragon-ball/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/category/franchise/doraemon/</loc><priority>0.6</priority></url>
+  <url><loc>https://animesalt.cx/a-z/</loc><priority>0.6</priority></url>
+</urlset>

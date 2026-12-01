@@ -23,8 +23,8 @@ import AnimeSeasonPicker from '../components/AnimeSeasonPicker.jsx'
 import SEO from '../components/SEO.jsx'
 import styles from './Anime.module.css'
 
-const PROVIDER = 'watchanimeworld'
-const FALLBACK_PROVIDER = 'animesalt'
+const PROVIDER = 'animesalt'
+const FALLBACK_PROVIDER = 'watchanimeworld'
 const PROVIDER_BASES = {
   animesalt: 'https://animesalt.cx',
   watchanimeworld: 'https://watchanimeworld.one',

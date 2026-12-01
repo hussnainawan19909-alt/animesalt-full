@@ -220,9 +220,7 @@ class HomeExtractor extends BaseExtractor {
     const url = `${this.base.baseUrl}/`;
     
     const html = await httpClient.get(url, {
-      headers: {
-        'User-Agent': getRandomUserAgent(),
-      },
+      headers: { 'User-Agent': getRandomUserAgent() },
     });
     
     return this.extract(html, url);

@@ -4,6 +4,7 @@
  */
 
 const axios = require('axios');
+const cloudscraper = require('cloudscraper');
 const { logger } = require('./logger');
 
 class HttpClient {
@@ -50,28 +51,40 @@ class HttpClient {
   }
 
   async get(url, options = {}) {
-    const config = {
-      url,
-      method: 'GET',
-      timeout: options?.timeout ?? 30000,
-      headers: {
-        ...this.client.defaults.headers,
-        ...options?.headers,
-      },
+    const headers = {
+      ...this.client.defaults.headers,
+      ...(options?.headers || {}),
     };
-
-    let lastError;
-    // Default to 2 retries for flaky streaming sites / Cloudflare
+    const timeout = options?.timeout ?? 30000;
     const retries = options?.retries ?? 2;
     const retryDelay = options?.retryDelay ?? 1000;
 
+    let lastError;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const response = await this.client.request(config);
-        return response.data;
+        // cloudscraper handles Cloudflare's anti-bot challenge pages.
+        const body = await cloudscraper.get(url, {
+          headers,
+          timeout,
+          // Disable automatic gzip handling issues by letting cloudscraper manage encoding
+        });
+        return body;
       } catch (error) {
         lastError = error;
-        if (attempt < retries) {
+        // Fall back to plain axios on the final attempt
+        if (attempt === retries) {
+          try {
+            const response = await this.client.request({
+              url,
+              method: 'GET',
+              timeout,
+              headers,
+            });
+            return response.data;
+          } catch (axiosError) {
+            lastError = axiosError;
+          }
+        } else {
           logger.warn(`Request failed, retrying... (${attempt + 1}/${retries})`);
           await this.delay(retryDelay * (attempt + 1));
         }
